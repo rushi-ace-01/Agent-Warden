@@ -1,4 +1,4 @@
-# agent-warden
+# Agent-warden
 
 Runtime guardrails for AI agents running on Kubernetes.
 
