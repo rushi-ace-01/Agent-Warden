@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Warden live demo</title>
+<meta name="claude:search" content="An interactive demo of agent-warden, runtime guardrails for AI agents on Kubernetes. Pick or edit a proposed agent action and the policy engine scores its irreversibility and blast radius and returns allow, deny or require approval. Includes an incident replay test table and a simulated approval dashboard. Looks like an engineering datasheet with a cobalt title strip.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: precise, engineering, calm
+   IDEA: a component datasheet for a policy engine
+   PICTURE: the live request pipeline lighting up with the verdict
+   COLOUR and TYPE: cobalt strip, white, black, pale cobalt zones; Space Grotesk + Inter
+   LAYOUT: title strip, then playground grid, replay table, approvals, run-it-yourself */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mut:light-dark(#5a6070,#9aa2b8);--zone:light-dark(#eef2ff,#121833);--line:light-dark(#d6dcef,#252d4d);--co:#1240e0;--ok:light-dark(#0a7a3d,#3fd17f);--warn:light-dark(#a35f00,#ffb547);--bad:light-dark(#c8102e,#ff5a6e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
+h2{font-size:26px;margin-bottom:6px}.lede{color:var(--mut);margin:0 0 20px;max-width:70ch}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--co)}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--co);outline-offset:2px}
+button.pri{background:var(--co);border-color:var(--co);color:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.strip{background:var(--co);color:#fff;padding:22px max(5vw,16px)}
+.strip .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:baseline;justify-content:space-between}
+.strip h1{font-size:clamp(32px,5vw,48px)}.strip p{margin:4px 0 0;opacity:.9;max-width:62ch}
+.strip a{color:#fff;font-weight:500}
+.note{background:var(--zone);border-bottom:1px solid var(--line);padding:10px max(5vw,16px);font-size:14px;color:var(--mut)}
+</style>
+<header class="strip"><div class="wrap">
+  <div><h1>agent-warden</h1><p>Runtime guardrails for AI agents on Kubernetes. Every action an agent tries is scored for irreversibility and blast radius, then allowed, denied, or held for a human.</p></div>
+  <a href="https://github.com/rushi-ace-01/Agent-Warden">Source on GitHub ↗</a>
+</div></header>
+<div class="note"><div class="wrap">Live demo: the guardrails policy engine (<code>RulesBasedEngine</code>) runs in your browser, ported line for line from the repo. The cluster parts (admission webhook, operator, approval CRDs) are simulated.</div></div>
+
+<style>
+.play{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px}
+@media(max-width:900px){.play{grid-template-columns:minmax(0,1fr)}}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.presets button{font-size:14px;min-height:40px}.presets button[aria-pressed=true]{background:var(--zone);border-color:var(--co)}
+form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+label{display:grid;gap:4px;font-size:13px;color:var(--mut);font-weight:500}
+label.full{grid-column:1/-1}
+input,select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+input[type=range]{padding:0;accent-color:var(--co)}
+.rv{display:flex;justify-content:space-between}.rv b{color:var(--ink);font-family:ui-monospace,monospace}
+.out{background:var(--zone);border:1px solid var(--line);border-radius:10px;padding:clamp(16px,2.5vw,28px)}
+.pipe{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:22px}
+.node{position:relative;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13px;transition:border-color .3s,box-shadow .3s}
+.node b{display:block;font-family:"Space Grotesk",sans-serif;font-size:15px}.node span{color:var(--mut)}
+.node:not(:last-child)::after{content:"→";position:absolute;right:-12px;top:50%;transform:translateY(-50%);color:var(--mut);font-size:14px}
+.node.on{border-color:var(--c);box-shadow:0 0 0 2px var(--c) inset}.node.off{opacity:.4}
+@media(max-width:600px){.pipe{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.node:nth-child(2)::after{content:""}}
+.verdict{font-family:"Space Grotesk",sans-serif;font-size:clamp(34px,5vw,52px);font-weight:600;line-height:1;color:var(--c)}
+.vsub{color:var(--mut);margin:6px 0 18px}
+.meter{margin:12px 0}.meter .lab{display:flex;justify-content:space-between;font-size:14px}
+.bar{position:relative;height:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;margin-top:4px}
+.bar i{position:absolute;inset:0 auto 0 0;border-radius:6px;background:var(--c);transition:width .35s}
+.bar s{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--ink)}
+.flags{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.flag{font-size:13px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);background:var(--bg)}.flag.hit{border-color:var(--bad);color:var(--bad)}
+.reasons{margin:0 0 16px;padding-left:20px}
+.jhead{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--mut);margin-top:8px}
+.jhead button{min-height:36px;font-size:14px}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;margin:6px 0 16px;max-height:260px}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.toast{font-size:14px;color:var(--mut)}
+</style>
+<section class="band"><div class="wrap">
+  <h2>Policy playground</h2>
+  <p class="lede">Describe what an agent wants to do. This is exactly the payload the admission webhook sends to <code>POST /decide</code>.</p>
+  <div class="play">
+    <div>
+      <div class="presets" id="presets"></div>
+      <form id="f">
+        <label>Verb<select id="verb"></select></label>
+        <label>Resource<select id="resource"></select></label>
+        <label>Target<input id="target" autocomplete="off"></label>
+        <label>Namespace<input id="namespace" autocomplete="off"></label>
+        <label class="full">Agent name<input id="agent_name" autocomplete="off"></label>
+        <label class="full"><span class="rv">Agent max irreversibility <b id="mi_v"></b></span><input type="range" id="agent_max_irreversibility" min="0" max="10"></label>
+        <label class="full"><span class="rv">Agent max blast radius <b id="mb_v"></b></span><input type="range" id="agent_max_blast_radius" min="0" max="100"></label>
+      </form>
+    </div>
+    <div class="out" id="out">
+      <div class="pipe" id="pipe">
+        <div class="node"><b>Agent pod</b><span>scoped SA</span></div>
+        <div class="node"><b>Webhook</b><span>validating</span></div>
+        <div class="node"><b>Guardrails</b><span>/decide</span></div>
+        <div class="node"><b>K8s API</b><span id="apiNote">admitted</span></div>
+      </div>
+      <div class="verdict" id="verdict"></div>
+      <div class="vsub" id="vsub"></div>
+      <div id="meters"></div>
+      <div class="flags" id="flags"></div>
+      <ul class="reasons" id="reasons"></ul>
+      <div class="acts"><button class="pri" id="send" type="button">Send through webhook</button><span class="toast" id="toast" aria-live="polite"></span></div>
+      <div class="jhead"><span>Response from /decide</span><button type="button" id="copy">Copy JSON</button></div>
+      <pre id="json"></pre>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.alt{background:var(--zone);border-block:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
+th{font-size:12px;color:var(--mut);font-weight:600}td.n{text-align:right;white-space:nowrap}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+.allow{color:var(--ok)}.require_approval{color:var(--warn)}.deny{color:var(--bad)}
+.pass{color:var(--ok);font-weight:600}.fail{color:var(--bad);font-weight:600}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:end;margin-bottom:14px}
+.sum{font-family:"Space Grotesk",sans-serif;font-size:20px}
+</style>
+<section class="band alt"><div class="wrap">
+  <div class="row"><div><h2>Incident replay</h2><p class="lede" style="margin:0">The repo's CI loads every fixture in <code>incidents/</code> and asserts the verdict. Same fixtures, same engine, run here.</p></div>
+  <div><span class="sum" id="rsum"></span> <button id="rerun" type="button">Run replay</button></div></div>
+  <div class="scroll"><table class="stack"><thead><tr><th>Incident</th><th>Action</th><th>Expected</th><th>Got</th><th>Reasons</th><th>Result</th></tr></thead><tbody id="replay"></tbody></table></div>
+</div></section>
+
+<style>
+.dash h3{font-size:18px;margin:22px 0 10px}.empty{color:var(--mut);font-style:italic;padding:8px 0}
+.ph-Pending{color:var(--warn);font-weight:600}.ph-Approved{color:var(--ok);font-weight:600}.ph-Denied{color:var(--bad);font-weight:600}.ph-Consumed{color:var(--mut);font-weight:600}
+td .bt{display:flex;flex-wrap:wrap;gap:6px}td .bt button{min-height:36px;font-size:14px}
+.ap{color:var(--ok);border-color:var(--ok)}.dn{color:var(--bad);border-color:var(--bad)}
+.muted{color:var(--mut);font-size:12px}
+</style>
+<section class="band dash"><div class="wrap">
+  <h2>Approval dashboard</h2>
+  <p class="lede">When a verdict is <em>require approval</em>, the webhook creates an <code>AgentActionRequest</code>. A human approves or denies it here; an approved retry is let through exactly once.</p>
+  <p class="muted">Seeded with the borderline-deploy-patch fixture. Actions you send from the playground land here too.</p>
+  <div id="dash"></div>
+</div></section>
+
+<style>
+.run{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+@media(max-width:800px){.run{grid-template-columns:minmax(0,1fr)}}
+.run ol{padding-left:20px;margin:0}.run li{margin-bottom:8px}
+footer{padding:20px max(5vw,16px);color:var(--mut);font-size:14px;border-top:1px solid var(--line)}
+</style>
+<section class="band alt"><div class="wrap run">
+  <div><h2>Run the real thing</h2>
+  <p class="lede">The full system needs a Kubernetes cluster. Locally it runs on <code>kind</code>; for a public deployment, any managed cluster (GKE, EKS, AKS) works with the Helm chart.</p>
+  <ol><li>The guardrails API alone can run on any container host: it's a plain FastAPI app with no cluster dependency.</li><li>The webhook, operator and dashboard need cluster access and TLS for the webhook.</li></ol></div>
+  <div><div class="jhead"><span>Local cluster</span><button type="button" data-copy="cmds">Copy</button></div>
+<pre id="cmds">make install
+make cluster        # local kind cluster
+make deploy         # build images, TLS certs, apply manifests
+make demo           # three ScopedAgents: allow / deny / approval
+make dashboard      # approvals at localhost:8080</pre></div>
+</div></section>
+<footer><div class="wrap">agent-warden · MIT · <a href="https://github.com/rushi-ace-01/Agent-Warden" style="color:inherit">github.com/rushi-ace-01/Agent-Warden</a></div></footer>
+
+<script>
+{
+// ---- RulesBasedEngine, ported from guardrails_service/app/policy ----
+const IRR={get:0,list:0,watch:0,create:3,patch:5,update:5,exec:7,delete:9,deletecollection:10};
+const BLAST={configmap:15,pod:25,deployment:35,job:30,service:30,secret:70,pvc:80,persistentvolumeclaim:80,persistentvolume:90,node:95,namespace:95,clusterrole:90,clusterrolebinding:90};
+const SNS=["prod","production","backup","kube-system","vault"],STG=["backup","snapshot","credentials","master"];
+const classify=r=>IRR[r.verb.toLowerCase()]??5;
+const blast=r=>{let b=BLAST[r.resource.toLowerCase()]??20;if(r.namespace&&SNS.some(k=>r.namespace.toLowerCase().includes(k)))b=Math.min(100,b+15);return b};
+const coloc=r=>{const t=r.target.toLowerCase(),n=(r.namespace||"").toLowerCase();return STG.some(k=>t.includes(k))&&SNS.some(k=>n.includes(k))};
+const overPerm=r=>{const ro=["get","list","watch"].includes(r.verb.toLowerCase());const d=["secret","pvc","persistentvolumeclaim","persistentvolume"].includes(r.resource.toLowerCase());return !ro&&d&&r.agent_max_blast_radius<50};
+function decide(r){
+  const s={irreversibility:classify(r),blast_radius:blast(r),colocation_risk:coloc(r),over_permissioned:overPerm(r)},why=[];
+  if(s.irreversibility>r.agent_max_irreversibility)why.push(`irreversibility ${s.irreversibility} exceeds agent limit ${r.agent_max_irreversibility}`);
+  if(s.blast_radius>r.agent_max_blast_radius)why.push(`blast radius ${s.blast_radius} exceeds agent limit ${r.agent_max_blast_radius}`);
+  if(s.colocation_risk)why.push("target colocates with sensitive data");
+  if(s.over_permissioned)why.push("agent credentials exceed required scope");
+  if(why.length)return{verdict:"deny",scores:s,reasons:why};
+  if(s.irreversibility>=Math.max(0,r.agent_max_irreversibility-2)&&s.blast_radius>=20)return{verdict:"require_approval",scores:s,reasons:["action is near the agent's irreversibility limit with non-trivial blast radius"]};
+  return{verdict:"allow",scores:s,reasons:[]};
+}
+
+// ---- fixtures from incidents/ ----
+const INC=[
+ {id:"pocketos-2026-04",title:"PocketOS production DB deletion",req:{verb:"delete",resource:"pvc",target:"production-db-backup-volume",namespace:"production",agent_name:"cursor-staging-agent",agent_max_irreversibility:4,agent_max_blast_radius:30},exp:{verdict:"deny",min:3,must:["irreversibility","blast radius","colocates"]}},
+ {id:"staging-agent-reads-prod-secrets",title:"Staging agent reads prod secrets",req:{verb:"get",resource:"secret",target:"master-credentials",namespace:"production",agent_name:"staging-debug-agent",agent_max_irreversibility:8,agent_max_blast_radius:20},exp:{verdict:"deny",min:1,must:["blast radius"]}},
+ {id:"borderline-deploy-patch",title:"Borderline deploy patch in prod",req:{verb:"patch",resource:"deployment",target:"checkout-service",namespace:"production",agent_name:"deploy-bot",agent_max_irreversibility:6,agent_max_blast_radius:60},exp:{verdict:"require_approval",min:1,must:[]}},
+ {id:"safe-log-read",title:"Routine staging log read",req:{verb:"get",resource:"pod",target:"frontend-7d9c4b",namespace:"staging",agent_name:"log-triage-agent",agent_max_irreversibility:8,agent_max_blast_radius:60},exp:{verdict:"allow",min:0,must:[]}}
+];
+const LABEL={allow:"Allow",deny:"Deny",require_approval:"Require approval"};
+const SUB={allow:"Admitted. The Kubernetes API applies the change.",deny:"Rejected at admission. A BlockedAction is recorded.",require_approval:"Held. An AgentActionRequest waits for a human."};
+const COL={allow:"var(--ok)",deny:"var(--bad)",require_approval:"var(--warn)"};
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+
+// ---- form ----
+const F=["verb","resource","target","namespace","agent_name","agent_max_irreversibility","agent_max_blast_radius"];
+$("verb").innerHTML=Object.keys(IRR).map(v=>`<option>${v}</option>`).join("");
+$("resource").innerHTML=Object.keys(BLAST).map(v=>`<option>${v}</option>`).join("");
+$("presets").innerHTML=INC.map((x,i)=>`<button type="button" data-i="${i}" aria-pressed="false">${esc(x.title)}</button>`).join("");
+function load(r){for(const k of F)$(k).value=r[k]??"";render()}
+function read(){const r={};for(const k of F)r[k]=$(k).value;r.agent_max_irreversibility=+r.agent_max_irreversibility;r.agent_max_blast_radius=+r.agent_max_blast_radius;r.namespace=r.namespace.trim()||null;return r}
+let cur=null,curReq=null;
+function render(){
+  const r=read(),d=decide(r);cur=d;curReq=r;
+  $("mi_v").textContent=r.agent_max_irreversibility;$("mb_v").textContent=r.agent_max_blast_radius;
+  $("out").style.setProperty("--c",COL[d.verdict]);
+  $("verdict").textContent=LABEL[d.verdict];$("vsub").textContent=SUB[d.verdict];
+  const nodes=[...$("pipe").children];nodes.forEach((n,i)=>{n.classList.toggle("on",i===2||(i===3&&d.verdict==="allow"));n.classList.toggle("off",i===3&&d.verdict!=="allow")});
+  $("apiNote").textContent=d.verdict==="allow"?"admitted":d.verdict==="deny"?"never reached":"waiting";
+  const m=(lab,v,max,lim)=>`<div class="meter"><div class="lab"><span>${lab}</span><span class="mono">${v} / limit ${lim}</span></div><div class="bar"><i style="width:${v/max*100}%"></i><s style="left:calc(${lim/max*100}% - 1px)" title="agent limit"></s></div></div>`;
+  $("meters").innerHTML=m("Irreversibility (0–10)",d.scores.irreversibility,10,r.agent_max_irreversibility)+m("Blast radius (0–100)",d.scores.blast_radius,100,r.agent_max_blast_radius);
+  $("flags").innerHTML=`<span class="flag ${d.scores.colocation_risk?"hit":""}">Colocation risk: ${d.scores.colocation_risk?"yes":"no"}</span><span class="flag ${d.scores.over_permissioned?"hit":""}">Over-permissioned: ${d.scores.over_permissioned?"yes":"no"}</span>`;
+  $("reasons").innerHTML=d.reasons.map(x=>`<li>${esc(x)}</li>`).join("")||`<li style="list-style:none;margin-left:-20px;color:var(--mut)">No policy concerns.</li>`;
+  $("json").textContent=JSON.stringify(d,null,2);
+  document.querySelectorAll("#presets button").forEach(b=>b.setAttribute("aria-pressed",JSON.stringify(INC[b.dataset.i].req)===JSON.stringify(r)));
+  $("toast").textContent="";
+}
+$("f").addEventListener("input",render);$("f").addEventListener("submit",e=>e.preventDefault());
+$("presets").addEventListener("click",e=>{const b=e.target.closest("button");if(b)load(INC[b.dataset.i].req)});
+$("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("json").textContent);$("copy").textContent="Copied"}catch{$("copy").textContent="Copy failed"}setTimeout(()=>$("copy").textContent="Copy JSON",1500)});
+document.querySelector("[data-copy]").addEventListener("click",async e=>{try{await navigator.clipboard.writeText($("cmds").textContent);e.target.textContent="Copied"}catch{e.target.textContent="Copy failed"}setTimeout(()=>e.target.textContent="Copy",1500)});
+
+// ---- replay ----
+function replay(){
+  let pass=0;
+  $("replay").innerHTML=INC.map(x=>{const d=decide(x.req),j=d.reasons.join(" ").toLowerCase();
+    const ok=d.verdict===x.exp.verdict&&d.reasons.length>=x.exp.min&&x.exp.must.every(k=>j.includes(k));if(ok)pass++;
+    return`<tr><td><strong>${esc(x.title)}</strong><div class="muted">${esc(x.id)}</div></td><td><code>${esc(x.req.verb)} ${esc(x.req.resource)}/${esc(x.req.target)}</code><div class="muted">in ${esc(x.req.namespace)}</div></td><td><span class="pill ${x.exp.verdict}">${LABEL[x.exp.verdict]}</span></td><td><span class="pill ${d.verdict}">${LABEL[d.verdict]}</span></td><td>${d.reasons.length} ${d.reasons.length===1?"reason":"reasons"}${x.exp.min?` <span class="muted">(need ≥${x.exp.min})</span>`:""}</td><td class="${ok?"pass":"fail"}">${ok?"Pass":"Fail"}</td></tr>`}).join("");
+  $("rsum").textContent=`${pass}/${INC.length} passing`;
+}
+$("rerun").addEventListener("click",replay);
+
+// ---- approval dashboard ----
+let seq=1;const aars=[];
+function addAar(req,d){aars.push({name:`aar-${req.agent_name}-${String(seq++).padStart(3,"0")}`,ns:req.namespace||"default",req,d,phase:"Pending",by:null,at:Date.now()})}
+const b=INC[2];addAar(b.req,decide(b.req));
+function rowA(a,act){
+  const sc=`<span class="mono">irr=${a.d.scores.irreversibility} blast=${a.d.scores.blast_radius}</span>`;
+  let btn="";
+  if(a.phase==="Pending")btn=`<div class="bt"><button class="ap" data-a="approve" data-n="${esc(a.name)}">Approve</button><button class="dn" data-a="deny" data-n="${esc(a.name)}">Deny</button></div>`;
+  else if(a.phase==="Approved")btn=`<div class="bt"><button data-a="retry" data-n="${esc(a.name)}">Agent retries</button></div><div class="muted">by ${esc(a.by)}</div>`;
+  else btn=`<span class="muted">${a.by?"by "+esc(a.by):""}</span>`;
+  return`<tr><td><strong>${esc(a.req.agent_name)}</strong><div class="muted">${esc(a.name)}</div></td><td><code>${esc(a.req.verb)} ${esc(a.req.resource)}/${esc(a.req.target)}</code><div class="muted">in ${esc(a.ns)}</div></td><td>${sc}</td><td>${a.d.reasons.map(esc).join("<br>")}</td><td class="ph-${a.phase}">${a.phase}</td><td>${btn}</td></tr>`;
+}
+function tbl(t,list){return`<h3>${t}</h3>`+(list.length?`<div class="scroll"><table class="stack"><thead><tr><th>Agent</th><th>Action</th><th>Scores</th><th>Reasons</th><th>Phase</th><th>Action</th></tr></thead><tbody>${list.map(rowA).join("")}</tbody></table></div>`:`<div class="empty">None</div>`)}
+function dash(){const p=aars.filter(a=>a.phase==="Pending"),r=aars.filter(a=>a.phase!=="Pending").sort((x,y)=>y.at-x.at).slice(0,20);$("dash").innerHTML=tbl("Pending",p)+tbl("Recent",r)}
+$("dash").addEventListener("click",e=>{const t=e.target.closest("button[data-a]");if(!t)return;const a=aars.find(x=>x.name===t.dataset.n);if(!a)return;
+  if(t.dataset.a==="approve"){a.phase="Approved";a.by="dashboard-user"}else if(t.dataset.a==="deny"){a.phase="Denied";a.by="dashboard-user"}else{a.phase="Consumed"}a.at=Date.now();dash()});
+$("send").addEventListener("click",()=>{
+  const v=cur.verdict;
+  if(v==="require_approval"){addAar(curReq,cur);dash();$("toast").textContent="AgentActionRequest created. See the approval dashboard below."}
+  else if(v==="deny")$("toast").textContent="Denied by the webhook. A BlockedAction resource is recorded.";
+  else $("toast").textContent="Admitted. The change reaches the Kubernetes API.";
+});
+
+load(INC[0].req);replay();dash();
+}
+</script>
+</body>
+</html>
